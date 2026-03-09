@@ -1767,6 +1767,31 @@ InstallQemuFwCfgTables (
     }
   }
 
+  //
+  // Re-verify all blobs after pointer patching (TOCTOU defense).
+  // ADD_POINTER commands above may have modified OperationRegion address
+  // fields or other AML bytecode after the initial VerifyBlobData() check
+  // in ProcessCmdAllocate(). Re-scan to ensure all data is still valid.
+  //
+  for (TrackerEntry = OrderedCollectionMin (Tracker);
+       TrackerEntry != NULL;
+       TrackerEntry = OrderedCollectionNext (TrackerEntry))
+  {
+    BLOB  *Blob;
+
+    Blob   = OrderedCollectionUserStruct (TrackerEntry);
+    Status = VerifyBlobData (Blob->Base, Blob->Size);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "%a: post-patch verification failed for \"%a\"\n",
+        __func__,
+        Blob->File
+        ));
+      goto RollbackWritePointersAndFreeTracker;
+    }
+  }
+
   InstalledKey = AllocatePool (INSTALLED_TABLES_MAX * sizeof *InstalledKey);
   if (InstalledKey == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
